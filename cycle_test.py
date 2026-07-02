@@ -15,7 +15,7 @@ from ctypes import wintypes
 SHORTCUT_PATH = r"C:\Users\YanFuJie\Desktop\QQ经典农场-QQ小程序.lnk"
 WAIT_AFTER_CLOSE = 5   # 关闭后等5秒再启动
 WAIT_FOR_OPEN = 20     # 打开后等待窗口出现的秒数
-WAIT_BEFORE_MINIMIZE = 5  # 窗口出现后等5秒再最小化
+WAIT_BEFORE_MINIMIZE = 10  # 窗口出现后等10秒再最小化
 
 # ============= Win32 API =============
 user32 = ctypes.windll.user32
@@ -244,7 +244,7 @@ def main():
         print(f"  ✅ 新窗口出现: PID={new_win['pid']} HWND={new_win['hwnd']:#x}{tag}")
         print(f"     尺寸={new_win['w']}x{new_win['h']} 标题='{new_win['title']}'")
 
-        # === 阶段7：等 5 秒 ===
+        # === 阶段7：等 10 秒 ===
         print(f"\n[阶段7] 等待 {WAIT_BEFORE_MINIMIZE} 秒后最小化...")
         for i in range(WAIT_BEFORE_MINIMIZE, 0, -1):
             print(f"    {i}...", end="\r", flush=True)
