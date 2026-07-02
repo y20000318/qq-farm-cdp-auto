@@ -1,5 +1,9 @@
 "use strict";
 
+"use strict";
+
+const { execFile } = require("child_process");
+const path = require("path");
 const { ensureGameCtl, callGameCtl } = require("./game-ctl-utils");
 const { runAutoFarmCycle } = require("./auto-farm-executor");
 const {
@@ -59,6 +63,7 @@ function normalizeAutoFarmConfig(raw) {
     autoFarmPlantMode,
     autoFarmPlantSource,
     autoFarmPlantSelectedSeedKey: readAutoPlantSelectedSeedKey(src),
+    autoFarmRestartIntervalMin: toInt(src.autoFarmRestartIntervalMin, 0, 0, 1440),
   };
 }
 
@@ -105,11 +110,22 @@ class AutoFarmManager {
     this.recentEvents = [];
     // 仅保存在当前 Node 进程内存里；不做账号隔离，但会按本地日期自动清空。
     this.careExpLimitState = null;
+    // --- 小程序重启调度 ---
+    this.restartTimer = null;
+    this.nextRestartAt = null;
+    this.lastRestartAt = null;
+    this.restartCount = 0;
+    this.restartBusy = false;
+    this.restartError = null;
     this.config = normalizeAutoFarmConfig({});
   }
 
   updateConfig(raw) {
     this.config = normalizeAutoFarmConfig({ ...this.config, ...(raw && typeof raw === "object" ? raw : {}) });
+    // 如果自动化正在运行，interval 变化后重新调度重启
+    if (this.running) {
+      this._scheduleRestart();
+    }
     return this.config;
   }
 
@@ -126,6 +142,14 @@ class AutoFarmManager {
       lastError: this.lastError,
       lastResult: this.lastResult,
       careExpLimitState: this.careExpLimitState ? { ...this.careExpLimitState } : null,
+      restartState: {
+        intervalMin: this.config.autoFarmRestartIntervalMin || 0,
+        nextRestartAt: this.nextRestartAt,
+        lastRestartAt: this.lastRestartAt ? new Date(this.lastRestartAt).toISOString() : null,
+        restartCount: this.restartCount,
+        busy: this.restartBusy,
+        error: this.restartError,
+      },
       config: { ...this.config },
       recentEvents: [...this.recentEvents],
       runtime: this.getTransportState(),
@@ -140,6 +164,7 @@ class AutoFarmManager {
     this.running = true;
     this._pushEvent("info", "自动化已启动");
     this._schedule(50);
+    this._scheduleRestart();
     return this.getState();
   }
 
@@ -150,6 +175,8 @@ class AutoFarmManager {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this._clearRestartTimer();
+    this.nextRestartAt = null;
     this._pushEvent("info", `自动化已停止: ${reason}`);
     return this.getState();
   }
@@ -176,6 +203,77 @@ class AutoFarmManager {
     if (this.recentEvents.length > 40) {
       this.recentEvents.splice(0, this.recentEvents.length - 40);
     }
+  }
+
+  // ─── 小程序重启调度 ───────────────────────────────────────────────────────
+
+  _clearRestartTimer() {
+    if (this.restartTimer) {
+      clearTimeout(this.restartTimer);
+      this.restartTimer = null;
+    }
+  }
+
+  _scheduleRestart() {
+    this._clearRestartTimer();
+    const intervalMin = this.config.autoFarmRestartIntervalMin || 0;
+    if (intervalMin <= 0) {
+      this.nextRestartAt = null;
+      return;
+    }
+    const delayMs = intervalMin * 60 * 1000;
+    this.nextRestartAt = new Date(Date.now() + delayMs).toISOString();
+    this.restartTimer = setTimeout(() => {
+      this.restartTimer = null;
+      void this._doRestartCycle().catch((err) => {
+        this.restartError = err instanceof Error ? err.message : String(err);
+        this._pushEvent("error", `小程序重启失败: ${this.restartError}`);
+      });
+    }, delayMs);
+    this._pushEvent("info", `小程序将在 ${intervalMin} 分钟后自动重启`);
+  }
+
+  _getPythonExe() {
+    // 优先使用 QClaw 内置 Python；其次在 PATH 中找 python
+    const qclawPy = "E:\\Application\\QClaw\\v0.2.30.594\\resources\\python\\python.exe";
+    const { existsSync } = require("fs");
+    if (existsSync(qclawPy)) return qclawPy;
+    return "python"; // PATH 中的 Python
+  }
+
+  async _doRestartCycle() {
+    if (this.restartBusy) {
+      this._pushEvent("warn", "上一次重启尚未完成，跳过本次触发");
+      return;
+    }
+    this.restartBusy = true;
+    this.restartError = null;
+    this._pushEvent("info", "=== 开始小程序重启 ===");
+    const scriptPath = path.join(this.projectRoot, "cycle_test.py");
+    const pythonExe = this._getPythonExe();
+    try {
+      await new Promise((resolve, reject) => {
+        execFile(pythonExe, [scriptPath], { timeout: 90_000, env: { ...process.env, PYTHONIOENCODING: "utf-8" } }, (err, stdout, stderr) => {
+          if (err) {
+            reject(new Error(`Python 进程退出码 ${err.code}: ${stderr || err.message}`));
+            return;
+          }
+          resolve({ stdout, stderr });
+        });
+      });
+      this.lastRestartAt = Date.now();
+      this.restartCount += 1;
+      this._pushEvent("info", `小程序重启成功（第 ${this.restartCount} 次）`);
+    } finally {
+      this.restartBusy = false;
+      // 重启完成后重新调度下一次
+      this._scheduleRestart();
+    }
+  }
+
+  triggerManualRestart() {
+    this._pushEvent("info", "手动触发小程序重启");
+    return this._doRestartCycle();
   }
 
   _schedule(delayMs) {

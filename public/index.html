@@ -221,6 +221,7 @@
             <div>
               <h2>自动农场</h2>
               <p class="summary-note" id="txtAutoFarmState">未加载自动化状态</p>
+              <p class="summary-note" id="txtRestartState" style="color:#888"></p>
             </div>
           </div>
 
@@ -323,6 +324,10 @@
               <span>动作等待(ms)</span>
               <input type="number" min="0" id="autoActionWaitMs" placeholder="1200" />
             </label>
+            <label class="field-block">
+              <span>小程序重启间隔(分钟)</span>
+              <input type="number" min="0" max="1440" id="autoRestartIntervalMin" placeholder="0=禁用" />
+            </label>
           </div>
 
           <div class="action-row">
@@ -330,6 +335,7 @@
             <button type="button" class="action" id="btnAutoRunOnce">立即执行一轮</button>
             <button type="button" class="action" id="btnAutoStart">开始自动化</button>
             <button type="button" class="action secondary" id="btnAutoStop">停止自动化</button>
+            <button type="button" class="action secondary" id="btnManualRestart" title="关闭当前小程序窗口并重新打开">立即重启小程序</button>
           </div>
         </article>
       </div>

@@ -47,6 +47,7 @@ const FARM_CONFIG_DEFAULT = {
   autoFarmPlantMode: "none",
   autoFarmPlantSource: "auto",
   autoFarmPlantSelectedSeedKey: "",
+  autoFarmRestartIntervalMin: 0,   // 0 = 禁用；>0 = N 分钟触发一次小程序重启
 };
 
 function farmConfigPath() {
@@ -1019,6 +1020,9 @@ function createGateway(config) {
           if (!savedConfig && parsed.config && typeof parsed.config === "object") {
             autoFarmManager.updateConfig(parsed.config);
           }
+          data = autoFarmManager.getState();
+        } else if (action === "restart") {
+          autoFarmManager.triggerManualRestart().catch(() => {});
           data = autoFarmManager.getState();
         } else {
           throw new Error(`unknown auto-farm action: ${action}`);

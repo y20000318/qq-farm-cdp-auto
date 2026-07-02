@@ -67,6 +67,8 @@ import {
     autoActionWaitMs,
     autoStopOnError,
     autoStopCareWhenNoExp,
+    autoRestartIntervalMin,
+    txtRestartState,
     autoPlantMode,
     autoPlantSource,
     autoPlantSelectedWrap,
@@ -83,6 +85,7 @@ import {
     btnAutoRunOnce,
     btnAutoStart,
     btnAutoStop,
+    btnManualRestart,
     btnAutoRefresh,
     btnAutoPlantRefreshSeeds,
     btnRuntimeRefresh,
@@ -540,6 +543,7 @@ import {
     autoActionWaitMs.value = cfg.autoFarmActionWaitMs != null ? cfg.autoFarmActionWaitMs : 1200;
     autoStopOnError.checked = !!cfg.autoFarmStopOnError;
     autoStopCareWhenNoExp.checked = !!cfg.autoFarmStopCareWhenNoExp;
+    autoRestartIntervalMin.value = cfg.autoFarmRestartIntervalMin != null ? cfg.autoFarmRestartIntervalMin : 0;
     autoPlantMode.value = normalizeAutoPlantModeValue(cfg.autoFarmPlantMode);
     autoPlantSource.value = normalizeAutoPlantSourceValue(cfg.autoFarmPlantSource, cfg.autoFarmPlantMode);
     pendingAutoPlantSelectedSeedKey = normalizeText(
@@ -572,6 +576,7 @@ import {
       autoFarmReturnHome: !!autoReturnHome.checked,
       autoFarmOwnIntervalSec: Number(autoOwnIntervalSec.value || 30),
       autoFarmFriendIntervalSec: Number(autoFriendIntervalSec.value || 90),
+      autoFarmRestartIntervalMin: Number(autoRestartIntervalMin.value || 0),
       autoFarmMaxFriends: Number(autoMaxFriends.value || 5),
       autoFarmEnterWaitMs: Number(autoEnterWaitMs.value || 1800),
       autoFarmActionWaitMs: Number(autoActionWaitMs.value || 1200),
@@ -1156,6 +1161,24 @@ import {
       parts.push(
         (state.careExpLimitState.sourceLabel || "打理") + "经验已满(运行时/当日): " + state.careExpLimitState.dateKey,
       );
+    }
+    // 重启状态
+    if (state.restartState) {
+      const rs = state.restartState;
+      const restartParts = [];
+      if (rs.intervalMin > 0) {
+        restartParts.push("重启间隔: " + rs.intervalMin + " 分钟");
+      } else {
+        restartParts.push("自动重启: 禁用");
+      }
+      if (rs.nextRestartAt) restartParts.push("下次重启: " + formatDateTime(rs.nextRestartAt));
+      if (rs.lastRestartAt) restartParts.push("上次重启: " + formatDateTime(rs.lastRestartAt));
+      if (rs.restartCount > 0) restartParts.push("累计 " + rs.restartCount + " 次");
+      if (rs.busy) restartParts.push("重启中…");
+      if (rs.error) restartParts.push("重启错误: " + rs.error);
+      txtRestartState.textContent = restartParts.join(" · ");
+    } else {
+      txtRestartState.textContent = "";
     }
     txtAutoFarmState.textContent = parts.join(" · ");
     logAutoFarm.textContent = buildAutoFarmLogLines(state).join("\n");
@@ -2096,6 +2119,33 @@ import {
       })
       .catch(function (e) {
         appendLine("停止自动化失败", String(e));
+      });
+  };
+
+  btnManualRestart.onclick = function () {
+    var btn = btnManualRestart;
+    btn.disabled = true;
+    btn.textContent = "重启中…";
+    fetch("/api/auto-farm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "restart" }),
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j.ok && j.data) {
+          renderAutoFarmState(j.data, false);
+          appendLine("小程序重启已触发", j.data);
+        } else {
+          appendLine("重启失败", j);
+        }
+      })
+      .catch(function (e) {
+        appendLine("重启失败", String(e));
+      })
+      .finally(function () {
+        btn.disabled = false;
+        btn.textContent = "立即重启小程序";
       });
   };
 
